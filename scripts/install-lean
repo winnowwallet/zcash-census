@@ -6,9 +6,19 @@
 #   scripts/install-lean wallet/Zcash/lean-toolchain
 set -euo pipefail
 [ $# -eq 1 ] && [ -f "$1" ] || { echo "usage: install-lean <lean-toolchain file>" >&2; exit 2; }
+ELAN_COMMIT="58e8d545e33641f66dbcbd22c4283109e71757be" # v4.1.2
+ELAN_INIT_SHA256="4bacca9502cb89736fe63d2685abc2947cfbf34dc87673504f1bb4c43eda9264"
 if ! command -v elan >/dev/null && [ ! -x "$HOME/.elan/bin/elan" ]; then
-  curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.1.2/elan-init.sh \
-    | sh -s -- -y --default-toolchain none --no-modify-path
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' EXIT
+  curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_COMMIT}/elan-init.sh" -o "$tmp"
+  if command -v shasum >/dev/null 2>&1; then
+    printf '%s  %s\n' "$ELAN_INIT_SHA256" "$tmp" | shasum -a 256 -c - >/dev/null
+  else
+    actual="$(openssl dgst -sha256 "$tmp" | awk '{print $NF}')"
+    [ "$actual" = "$ELAN_INIT_SHA256" ] || { echo "elan-init.sh checksum mismatch" >&2; exit 1; }
+  fi
+  sh "$tmp" -y --default-toolchain none --no-modify-path
 fi
 export PATH="$HOME/.elan/bin:$PATH"
 [ -n "${GITHUB_PATH:-}" ] && echo "$HOME/.elan/bin" >> "$GITHUB_PATH"

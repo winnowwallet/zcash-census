@@ -61,9 +61,10 @@ def read_round(path):
 def public_literal(host):
     """An address a wallet may be handed: an IP literal that is globally routable. Names are never listed."""
     try:
-        return ipaddress.ip_address(host).is_global
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    return ip.is_global and not ip.is_multicast and getattr(ip, "ipv4_mapped", None) is None
 
 def family(agent):
     name = agent.strip("/").split(":")[0]
@@ -86,15 +87,17 @@ def publish(date, round_paths, target):
     endpoints = {}
     for records in rounds:
         for r in records:
-            e = endpoints.setdefault((r["host"], r["port"]), {"tried": 0, "accepted": 0, "usable": 0, "last": None})
+            e = endpoints.setdefault((r["host"], r["port"]), {"tried": 0, "accepted": 0, "usable": 0, "last": None, "lastUsable": None})
             e["tried"] += 1
             if r["result"] == "accepted":
                 e["accepted"] += 1
-                e["usable"] += 1 if r["usable"] else 0
                 e["last"] = r
-    heights = [e["last"]["height"] for e in endpoints.values() if e["usable"]]
+                if r["usable"]:
+                    e["usable"] += 1
+                    e["lastUsable"] = r
+    heights = [e["lastUsable"]["height"] for e in endpoints.values() if e["lastUsable"] is not None]
     require(heights, "no endpoint the wallet would keep accepted in any round")
-    tip = int(statistics.median(heights))
+    tip = int(statistics.median_high(heights))
 
     history_path = target / "history.json"
     history = json.loads(history_path.read_text()) if history_path.exists() else {"schemaVersion": 1, "endpoints": {}}
@@ -113,8 +116,8 @@ def publish(date, round_paths, target):
     score_from = (day - datetime.timedelta(days=SCORE_DAYS - 1)).isoformat()
     peers = []
     for (host, port), e in endpoints.items():
-        last = e["last"]
-        if not e["usable"] or not public_literal(host) or abs(last["height"] - tip) > NEAR_TIP:
+        last = e["lastUsable"]
+        if last is None or not public_literal(host) or abs(last["height"] - tip) > NEAR_TIP:
             continue
         days = {d: v for d, v in kept[key_text(host, port)].items() if d >= score_from}
         accepted = sum(v[0] for v in days.values())

@@ -43,15 +43,17 @@ env:
   WALLET_COMMIT: d3abe4e915e00b71205dd34b79927cd4c5b41b17
 
 jobs:
-  census:
+  dial:
     if: github.repository == 'winnowwallet/zcash-census'
     # macOS because that is where the wallet's Lean is built and tested
     runs-on: macos-latest
     timeout-minutes: 120
     permissions:
-      contents: write
+      contents: read
     outputs:
-      published: ${{ steps.publish.outputs.published }}
+      rounds: ${{ steps.scope.outputs.rounds }}
+      date: ${{ steps.scope.outputs.date }}
+      publish: ${{ steps.scope.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -101,15 +103,45 @@ jobs:
             [ "$i" = "$ROUNDS" ] || sleep $(( GAP * 60 ))
           done
 
+      - name: Keep the rounds for two weeks
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: census-${{ github.run_id }}${{ github.run_attempt != '1' && format('-{0}', github.run_attempt) || '' }}
+          path: |
+            round-*.jsonl
+            round-*.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+  publish:
+    needs: dial
+    # macOS so signing uses the same OpenSSL tested in CI
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the round artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: census-${{ github.run_id }}${{ github.run_attempt != '1' && format('-{0}', github.run_attempt) || '' }}
+
       - name: Publish
         id: publish
         env:
           CENSUS_SIGNING_KEY: ${{ secrets.CENSUS_SIGNING_KEY }}
-          DATE: ${{ steps.scope.outputs.date }}
-          PUBLISH: ${{ steps.scope.outputs.publish }}
+          DATE: ${{ needs.dial.outputs.date }}
+          ROUNDS: ${{ needs.dial.outputs.rounds }}
+          PUBLISH: ${{ needs.dial.outputs.publish }}
         run: |
+          [[ "$ROUNDS" =~ ^[1-9]$|^1[0-2]$ ]] || { echo "::error::rounds must be 1 to 12"; exit 1; }
           rounds=()
-          for f in round-*.jsonl; do rounds+=(--round "$f"); done
+          for i in $(seq 1 "$ROUNDS"); do rounds+=(--round "round-$i.jsonl"); done
           if [ "$PUBLISH" != "true" ] || [ ! -f signing-public-key.txt ]; then
             # A rehearsal: the day's files are made beside a copy of the
             # published ones, shown, and thrown away.
@@ -141,22 +173,11 @@ jobs:
           echo "::error::could not push the census commit after three attempts"
           exit 1
 
-      - name: Keep the rounds for two weeks
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: census-${{ github.run_id }}${{ github.run_attempt != '1' && format('-{0}', github.run_attempt) || '' }}
-          path: |
-            round-*.jsonl
-            round-*.txt
-          retention-days: 14
-          if-no-files-found: ignore
-
   # A push made with the workflow's own token starts no other workflow, so the
   # day's run deploys the page itself.
   site:
-    needs: census
-    if: needs.census.outputs.published == 'true'
+    needs: publish
+    if: needs.publish.outputs.published == 'true'
     permissions:
       contents: read
       pages: write

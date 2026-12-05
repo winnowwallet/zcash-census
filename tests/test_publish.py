@@ -93,12 +93,39 @@ class Publish(unittest.TestCase):
             accepted("1.1.1.1", height=TIP - 5000),                 # far behind
             accepted("9.9.9.9", usable=False),                      # the wallet would refuse it
             accepted("10.0.0.5"),                                   # not a public address
+            accepted("224.0.0.1"),                                  # IPv4 multicast
+            accepted("ff0e::1"),                                    # IPv6 multicast
+            accepted("::ffff:8.8.4.4"),                             # IPv4-mapped IPv6
             accepted("seed.example.org"),                           # a name
             accepted("2606:4700:4700::1111"),                       # public IPv6: listed
         ])]
         self.assertEqual(self.publish("2026-12-01", rounds).returncode, 0)
         self.assertEqual({p["host"] for p in self.read("peers.json")["peers"]}, {"8.8.4.4", "2606:4700:4700::1111"})
         self.assertIn("[2606:4700:4700::1111]:8233", self.read("history.json")["endpoints"])
+
+    def test_two_node_syncing_median_resilience(self):
+        rounds = [full_round(["8.8.4.4"], extra=[accepted("1.1.1.1", height=TIP - 1000)])]
+        result = self.publish("2026-12-01", rounds)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        peers = self.read("peers.json")
+        self.assertEqual(peers["tip"], TIP)
+        self.assertEqual([p["host"] for p in peers["peers"]], ["8.8.4.4"])
+
+    def test_usable_flip_across_rounds_keeps_last_usable_metadata(self):
+        rounds = [
+            full_round([], extra=[accepted("8.8.4.4", height=TIP, agent="/Zebra:7.2.0/", usable=True)]),
+            full_round([], extra=[accepted("8.8.4.4", height=TIP - 5000, agent="/Unusable:0.1.0/", usable=False)]),
+        ]
+        result = self.publish("2026-12-01", rounds)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        peers = self.read("peers.json")
+        self.assertEqual(peers["tip"], TIP)
+        self.assertEqual(len(peers["peers"]), 1)
+        peer = peers["peers"][0]
+        self.assertEqual(peer["host"], "8.8.4.4")
+        self.assertEqual(peer["userAgent"], "/Zebra:7.2.0/")
+        self.assertEqual(peer["startHeight"], TIP)
+        self.assertEqual((peer["accepted"], peer["tried"], peer["score"]), (2, 2, 1.0))
 
     def test_refusals(self):
         good = full_round(["8.8.4.4"])
