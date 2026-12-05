@@ -1,0 +1,164 @@
+name: Census
+
+# Which Zcash nodes have room for a wallet. A Zcash node takes a fixed number
+# of inbound connections (125 with Zebra's defaults) and closes any more
+# without a word, so at any moment most of the listening nodes refuse a
+# newcomer; on 2026-12-04, 5 or 6 of the 84 addresses the DNS seeders gave
+# accepted a handshake, and none of 301 further addresses that those peers
+# gossiped did. Which nodes have room is found only by trying, and is worth
+# knowing only over days. Each day this dials every seeder address several
+# times with the wallet's own handshake (winnow-lean's zcash-dial), keeps
+# score, and publishes the signed list a wallet build can start from.
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: "How many times to dial every endpoint"
+        default: "3"
+      gap:
+        description: "Minutes between rounds"
+        default: "8"
+      publish:
+        description: "Commit the day's files (off: a rehearsal that publishes nothing)"
+        type: boolean
+        default: true
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -e -o pipefail {0}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: census
+  cancel-in-progress: false
+
+env:
+  # The wallet whose handshake is dialled: winnowwallet/winnow-lean at this
+  # commit, Zcash/ZcashDial.lean. Moved by hand, with the wallet.
+  WALLET_COMMIT: d3abe4e915e00b71205dd34b79927cd4c5b41b17
+
+jobs:
+  census:
+    if: github.repository == 'winnowwallet/zcash-census'
+    # macOS because that is where the wallet's Lean is built and tested
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate run scope
+        id: scope
+        env:
+          ROUNDS: ${{ inputs.rounds || '3' }}
+          GAP: ${{ inputs.gap || '8' }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        run: |
+          [[ "$ROUNDS" =~ ^[1-9]$|^1[0-2]$ ]] || { echo "::error::rounds must be 1 to 12"; exit 1; }
+          [[ "$GAP" =~ ^[0-9]{1,2}$ ]] || { echo "::error::gap must be 0 to 99 minutes"; exit 1; }
+          # one date for the whole run, taken before the first round: a run that
+          # crosses midnight is still the day it began
+          {
+            echo "rounds=$ROUNDS"
+            echo "gap=$GAP"
+            echo "publish=$PUBLISH"
+            echo "date=$(date -u +%Y-%m-%d)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Offline tests
+        run: python3 -m unittest discover -s tests
+
+      - name: Fetch the wallet
+        run: |
+          git init -q wallet
+          git -C wallet remote add origin https://github.com/winnowwallet/winnow-lean.git
+          git -C wallet fetch -q --depth 1 origin "$WALLET_COMMIT"
+          git -C wallet checkout -q FETCH_HEAD
+
+      - name: Install Lean
+        run: scripts/install-lean wallet/Zcash/lean-toolchain
+
+      - name: Build the wallet's dialler
+        run: cd wallet/Zcash && lake build zcash-dial
+
+      - name: Dial every endpoint, in rounds
+        env:
+          ROUNDS: ${{ steps.scope.outputs.rounds }}
+          GAP: ${{ steps.scope.outputs.gap }}
+        run: |
+          for i in $(seq 1 "$ROUNDS"); do
+            # the dialler's own exit status is not the judge: the publisher is
+            wallet/Zcash/.lake/build/bin/zcash-dial --seconds 15 > "round-$i.jsonl" 2> "round-$i.txt" || true
+            cat "round-$i.txt"
+            [ "$i" = "$ROUNDS" ] || sleep $(( GAP * 60 ))
+          done
+
+      - name: Publish
+        id: publish
+        env:
+          CENSUS_SIGNING_KEY: ${{ secrets.CENSUS_SIGNING_KEY }}
+          DATE: ${{ steps.scope.outputs.date }}
+          PUBLISH: ${{ steps.scope.outputs.publish }}
+        run: |
+          rounds=()
+          for f in round-*.jsonl; do rounds+=(--round "$f"); done
+          if [ "$PUBLISH" != "true" ] || [ ! -f signing-public-key.txt ]; then
+            # A rehearsal: the day's files are made beside a copy of the
+            # published ones, shown, and thrown away.
+            [ -f signing-public-key.txt ] || echo "::warning::signing-public-key.txt is not committed yet (scripts/keygen), so nothing is published"
+            [ ! -d census ] || cp -R census "$RUNNER_TEMP/census"
+            scripts/census-publish --date "$DATE" "${rounds[@]}" --dir "$RUNNER_TEMP/census"
+            cat "$RUNNER_TEMP/census/$DATE.json"
+            exit 0
+          fi
+          scripts/census-publish --date "$DATE" "${rounds[@]}" --dir census
+          # Signed, then checked against the committed key before anything is
+          # committed: a missing or mismatched secret fails publication and
+          # leaves the last list up.
+          scripts/sign census/peers.json
+          scripts/verify --public-key-file signing-public-key.txt census/peers.json
+          git config user.name "winnow-census"
+          git config user.email "census@users.noreply.github.com"
+          git add census
+          git diff --cached --quiet && exit 0
+          git commit -q -m "census: $DATE"
+          for _ in 1 2 3; do
+            if git pull -q --rebase origin main && git push -q origin HEAD:main; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep 15
+          done
+          echo "::error::could not push the census commit after three attempts"
+          exit 1
+
+      - name: Keep the rounds for two weeks
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: census-${{ github.run_id }}${{ github.run_attempt != '1' && format('-{0}', github.run_attempt) || '' }}
+          path: |
+            round-*.jsonl
+            round-*.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # A push made with the workflow's own token starts no other workflow, so the
+  # day's run deploys the page itself.
+  site:
+    needs: census
+    if: needs.census.outputs.published == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Build the census's site from its published files.
+
+    scripts/census-page --dir census --site site
+
+Writes site/index.html, a page with no script: every figure on it is in the HTML, taken from census/index.json
+and census/peers.json. Beside it go copies of the census files themselves (site/census/) and of
+signing-public-key.txt when there is one, so that the page's links are to the bytes the signature covers.
+
+Everything a peer said about itself (its user agent) is text from a stranger and is escaped. `site` is replaced
+if it holds an earlier build of this page, created if absent, and otherwise left alone and refused.
+"""
+import argparse, datetime, html, json, pathlib, shutil, sys, tempfile
+
+MARKER = '<meta name="generator" content="zcash-census" />'
+CHART_DAYS = 60
+TABLE_DAYS = 60
+SOURCE = "https://github.com/winnowwallet/zcash-census"
+
+STYLE = """
+:root {
+  color-scheme: light dark;
+  --paper: #f7f5ef; --ink: #1c1f20; --ink-2: #5b6365; --rule: #d6d2c6; --accent: #a8590b; --bar: #c9c4b4;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #0d1012; --ink: #e9e7df; --ink-2: #a9b0b1; --rule: #303638; --accent: #efa85e; --bar: #3d4548; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 1rem/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+main { max-width: 68rem; margin: auto; padding: 1.4rem clamp(1rem, 4vw, 3rem) 4rem; }
+.masthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.4rem;
+  padding: 0.6rem 0 1.2rem; border-bottom: 1px solid var(--rule); font: 0.875rem var(--mono); }
+.masthead .brand { color: var(--ink); text-decoration: none; letter-spacing: 0.12em; }
+.masthead nav { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.eyebrow { margin: 2.6rem 0 0.4rem; color: var(--accent); font: 0.8rem var(--mono); letter-spacing: 0.14em; }
+h1 { margin: 0 0 0.8rem; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; letter-spacing: -0.01em; }
+h2 { margin: 3rem 0 0.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 1.25rem; }
+p { max-width: 46rem; }
+.sub { font-size: 1.1rem; }
+.note { color: var(--ink-2); font-size: 0.925rem; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); margin: 2rem 0 0.6rem;
+  border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
+.tile { padding: 1rem 1.1rem; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.tile b { display: block; font: 600 1.9rem/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.tile span { color: var(--ink-2); font-size: 0.875rem; }
+.scroll { overflow-x: auto; }
+/* a chart wider than the screen opens at its newest day */
+.scroll.newest { direction: rtl; }
+.scroll.newest > * { direction: ltr; }
+table { width: 100%; border-collapse: collapse; font-size: 0.925rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.5rem 0.9rem 0.5rem 0; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+th { color: var(--ink-2); font-weight: 500; font-size: 0.8rem; letter-spacing: 0.04em; }
+td.n, th.n { text-align: right; }
+td.mono, code, pre { font-family: var(--mono); font-size: 0.875rem; }
+td.agent { min-width: 11rem; white-space: normal; overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; }
+pre { overflow-x: auto; padding: 0.9rem 1rem; border: 1px solid var(--rule); }
+.chart { display: block; width: 100%; min-width: 34rem; height: auto; margin-top: 0.6rem; }
+.chart .all { fill: var(--bar); }
+.chart .some { fill: var(--accent); }
+.chart line { stroke: var(--rule); }
+.chart text { fill: var(--ink-2); font: 11px var(--mono); }
+.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; color: var(--ink-2); font-size: 0.875rem; }
+.key i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem; }
+"""
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def text(value):
+    return html.escape(str(value), quote=True)
+
+
+def number(value):
+    require(type(value) is int, f"{value!r} is not a count")
+    return f"{value:,}"
+
+
+def long_date(iso):
+    day = datetime.date.fromisoformat(iso)
+    return f"{day.day} {day.strftime('%B %Y')}"
+
+
+def endpoint(host, port):
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def tile(value, label):
+    return f'<div class="tile"><b>{text(value)}</b><span>{text(label)}</span></div>'
+
+
+def chart(days):
+    """Bars for the last CHART_DAYS days up to the newest: endpoints dialled, and those that accepted at least
+    once. A day with no census is a gap."""
+    newest = datetime.date.fromisoformat(days[-1]["date"])
+    by_date = {d["date"]: d for d in days}
+    window = [(newest - datetime.timedelta(days=i)).isoformat() for i in range(CHART_DAYS - 1, -1, -1)]
+    shown = [by_date.get(d) for d in window]
+    top = max(d["endpoints"] for d in shown if d)
+    width, height, left, bottom, head = 720, 200, 34, 22, 8
+    step = (width - left) / CHART_DAYS
+    scale = (height - bottom - head) / top
+    parts = [f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" aria-label="Endpoints dialled and '
+             f'endpoints that accepted the wallet, by day, for the {CHART_DAYS} days to {text(days[-1]["date"])}">',
+             f'<line x1="{left}" y1="{height - bottom}" x2="{width}" y2="{height - bottom}" />',
+             f'<text x="{left - 6}" y="{head + 4}" text-anchor="end">{top}</text>',
+             f'<text x="{left - 6}" y="{height - bottom}" text-anchor="end">0</text>',
+             f'<text x="{left}" y="{height - 6}">{text(window[0])}</text>',
+             f'<text x="{width}" y="{height - 6}" text-anchor="end">{text(window[-1])}</text>']
+    for i, d in enumerate(shown):
+        if not d:
+            continue
+        x = left + i * step + 1
+        w = max(step - 2, 1)
+        for cls, count in (("all", d["endpoints"]), ("some", d["acceptedOnce"])):
+            h = count * scale
+            parts.append(f'<rect class="{cls}" x="{x:.1f}" y="{height - bottom - h:.1f}" width="{w:.1f}" height="{h:.1f}">'
+                         f'<title>{text(d["date"])}: {d["acceptedOnce"]} of {d["endpoints"]} accepted</title></rect>')
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def page(days, peers, public_key):
+    out = ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8" />',
+           '<meta name="viewport" content="width=device-width, initial-scale=1" />', MARKER,
+           "<title>Winnow Zcash census</title>",
+           '<meta name="description" content="Daily measurements of which Zcash nodes will take a new connection: '
+           'every address the DNS seeders give, dialled several times with the Winnow wallet\'s handshake." />',
+           f"<style>{STYLE}</style>", "</head>", "<body>", "<main>",
+           '<header class="masthead"><a class="brand" href="./">WINNOW / ZCASH CENSUS</a><nav aria-label="Census">'
+           '<a href="#nodes">Nodes</a><a href="#days">Days</a><a href="#files">Files</a><a href="#method">Method</a>'
+           f'<a href="{SOURCE}">Source</a></nav></header>',
+           '<p class="eyebrow">DAILY ZCASH NETWORK OBSERVATIONS</p>', "<h1>Which Zcash nodes have room?</h1>",
+           '<p class="sub">A Zcash node takes a fixed number of inbound connections and closes any more without a '
+           "word, so at any moment most listening nodes refuse a newcomer. Each day this census dials every address "
+           "the Zcash DNS seeders give, several times, with the Winnow wallet’s own handshake, and records which "
+           "ones answered.</p>",
+           '<p class="note">One endpoint is one network address, not necessarily one distinct node. The census '
+           "completes a handshake and hangs up; it asks a node for nothing else.</p>"]
+    if not days:
+        out.append('<p role="status">No census has been published yet.</p>')
+    else:
+        today = days[-1]
+        rounds = len(today["rounds"])
+        families = " · ".join(f"{text(name)} {number(count)}" for name, count in sorted(today["families"].items()))
+        out += [f'<p role="status">Newest census: <b>{text(long_date(today["date"]))}</b>, {rounds} '
+                f'round{"" if rounds == 1 else "s"} of dialling.</p>',
+                '<div class="tiles">',
+                tile(number(today["endpoints"]), "endpoints dialled"),
+                tile(number(today["acceptedOnce"]), "accepted at least once"),
+                tile(number(today["acceptedEveryRound"]), "accepted in every round"),
+                tile(number(today["listed"]), "on the list for the wallet"),
+                tile(number(today["observedTip"]), "median height reported"),
+                "</div>",
+                f'<p class="note">Software of the nodes that accepted: {families or "none"}. '
+                f'{number(today["neverReached"])} endpoints could not be reached at all.</p>']
+    if peers:
+        require(not days or peers["date"] == days[-1]["date"], "peers.json and index.json are of different days")
+        out += [f'<h2 id="nodes">Nodes with room on {text(long_date(peers["date"]))}</h2>',
+                "<p>The endpoints that completed the wallet’s handshake, reported a height within 200 blocks of "
+                "the median, and that the wallet would keep. Best record first: the score is the share of dials "
+                "accepted over the last 14 days.</p>",
+                '<div class="scroll"><table><thead><tr><th>Endpoint</th><th>Software</th><th class="n">Height</th>'
+                '<th class="n">Accepted that day</th><th class="n">14-day score</th><th class="n">Days seen</th>'
+                "</tr></thead><tbody>"]
+        for p in peers["peers"]:
+            out.append(f'<tr><td class="mono">{text(endpoint(p["host"], p["port"]))}</td>'
+                       f'<td class="agent">{text(p["userAgent"])}</td><td class="n">{number(p["startHeight"])}</td>'
+                       f'<td class="n">{number(p["accepted"])} of {number(p["tried"])}</td>'
+                       f'<td class="n">{round(float(p["score"]) * 100)}%</td><td class="n">{number(p["days"])}</td></tr>')
+        out.append("</tbody></table></div>")
+    if days:
+        out += ['<h2 id="days">Daily observations</h2>',
+                f"<p>Endpoints dialled each day and how many accepted at least once, for the {CHART_DAYS} days to the "
+                "newest census. A day with no bar is a day with no accepted run, never an estimate.</p>",
+                '<p class="key"><span><i style="background: var(--bar)"></i>Endpoints dialled</span>'
+                '<span><i style="background: var(--accent)"></i>Accepted at least once</span></p>',
+                f'<div class="scroll newest">{chart(days)}</div>',
+                '<div class="scroll"><table><thead><tr><th>Day</th><th class="n">Rounds</th><th class="n">Endpoints</th>'
+                '<th class="n">Accepted once</th><th class="n">Every round</th><th class="n">Never reached</th>'
+                '<th class="n">Listed</th><th class="n">Median height</th><th>Counts</th></tr></thead><tbody>']
+        for d in reversed(days[-TABLE_DAYS:]):
+            datetime.date.fromisoformat(d["date"])
+            out.append(f'<tr><td>{text(d["date"])}</td><td class="n">{len(d["rounds"])}</td>'
+                       f'<td class="n">{number(d["endpoints"])}</td><td class="n">{number(d["acceptedOnce"])}</td>'
+                       f'<td class="n">{number(d["acceptedEveryRound"])}</td><td class="n">{number(d["neverReached"])}</td>'
+                       f'<td class="n">{number(d["listed"])}</td><td class="n">{number(d["observedTip"])}</td>'
+                       f'<td><a href="census/{text(d["date"])}.json">JSON</a></td></tr>')
+        out.append("</tbody></table></div>")
+    out.append('<h2 id="files">Files</h2>')
+    if peers:
+        out += ['<p><a href="census/peers.json">census/peers.json</a> is the list a wallet build starts from, and '
+                '<a href="census/peers.json.sig">census/peers.json.sig</a> its Ed25519 signature, made over the tag '
+                "<code>winnow-census-zcash-peers-v1</code>, a zero byte, and the file’s exact bytes. "
+                '<a href="census/history.json">census/history.json</a> holds, per endpoint, the dials tried and '
+                'accepted on each of the last 30 days, and <a href="census/index.json">census/index.json</a> every '
+                "published day’s counts.</p>"]
+    else:
+        out.append("<p>The list, its signature and each day’s counts will be linked here once a census is published.</p>")
+    if public_key:
+        out += [f'<p>The signing key is <code>{text(public_key)}</code> '
+                '(<a href="signing-public-key.txt">signing-public-key.txt</a>). To check the list with nothing but '
+                "Python, from a clone of the source:</p>",
+                "<pre>scripts/verify --public-key-file signing-public-key.txt census/peers.json</pre>"]
+    out += ['<h2 id="method">Method</h2>',
+            "<p>Each round resolves the five Zcash DNS seeders and tries every address at once: a TCP connection, the "
+            "wallet’s <code>version</code> message (protocol 170190, no services), the peer’s, a <code>verack</code> "
+            "each way, and a close. An endpoint is recorded as accepted, refused (closed before a byte), unreachable, "
+            "silent or garbled. A day is three rounds eight minutes apart. A run too small or too silent to be a "
+            "measurement of the network rather than of the machine that ran it is refused and publishes nothing.</p>",
+            f'<p>The dialler is the wallet’s own code, pinned by commit. The scripts, the tests and the daily job are '
+            f'in the <a href="{SOURCE}">source</a>.</p>',
+            "</main>", "</body>", "</html>"]
+    return "\n".join(out) + "\n"
+
+
+def build(census, site, key_file):
+    days, peers, public_key = [], None, None
+    if (census / "index.json").exists():
+        days = json.loads((census / "index.json").read_text())["days"]
+        require(isinstance(days, list), "index.json has no list of days")
+        require([d["date"] for d in days] == sorted({d["date"] for d in days}), "index.json's days are out of order")
+    if (census / "peers.json").exists():
+        peers = json.loads((census / "peers.json").read_text())
+        require((census / "peers.json.sig").exists(), "peers.json has no signature beside it")
+    if key_file.exists():
+        public_key = key_file.read_text().strip().lower()
+        require(len(public_key) == 64 and all(c in "0123456789abcdef" for c in public_key), "the public key file is malformed")
+    document = page(days, peers, public_key)
+
+    if site.exists() and any(site.iterdir()):
+        index = site / "index.html"
+        require(index.is_file() and MARKER in index.read_text(errors="replace"),
+                f"{site} is not empty and is not an earlier build of this page")
+    site.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="census-site-", dir=site.parent) as temp:
+        staged = pathlib.Path(temp) / "site"
+        (staged / "census").mkdir(parents=True)
+        (staged / "index.html").write_text(document)
+        if census.exists():
+            for path in sorted(census.iterdir()):
+                if path.is_file() and path.suffix in (".json", ".sig"):
+                    shutil.copyfile(path, staged / "census" / path.name)
+        if public_key:
+            (staged / "signing-public-key.txt").write_text(public_key + "\n")
+        if site.exists():
+            shutil.rmtree(site)
+        shutil.move(str(staged), str(site))
+    return len(days), len(peers["peers"]) if peers else 0
+
+
+def main():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dir", required=True)
+    parser.add_argument("--site", required=True)
+    parser.add_argument("--public-key-file", default=str(root / "signing-public-key.txt"))
+    args = parser.parse_args()
+    try:
+        days, listed = build(pathlib.Path(args.dir).resolve(), pathlib.Path(args.site).resolve(),
+                             pathlib.Path(args.public_key_file))
+    except (ValueError, KeyError, TypeError, OSError) as e:
+        print(f"census-page: refused: {e}", file=sys.stderr)
+        return 1
+    print(f"census-page: {days} day{'' if days == 1 else 's'}, {listed} listed, written to {args.site}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

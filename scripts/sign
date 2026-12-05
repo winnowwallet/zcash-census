@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""scripts/sign [--key-env NAME] FILE: writes FILE.sig with the secret in $NAME (default CENSUS_SIGNING_KEY)."""
+import sys
+import signing
+
+args = sys.argv[1:]
+variable = signing.KEY_VARIABLE
+if len(args) == 3 and args[0] == "--key-env":
+    variable, args = args[1], args[2:]
+if len(args) != 1 or args[0].startswith("--"):
+    sys.exit("usage: sign [--key-env NAME] FILE")
+try:
+    print(f"signed {args[0]} under {signing.sign_file(args[0], variable)}")
+except (signing.Refused, OSError) as e:
+    sys.exit(f"sign: {e}")

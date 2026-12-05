@@ -1,0 +1,8 @@
+# the wallet checkout the daily job builds its dialler from, and a day's working files
+/wallet/
+/round-*.jsonl
+/round-*.txt
+# the built page
+/site/
+__pycache__/
+.DS_Store

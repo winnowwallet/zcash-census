@@ -1,0 +1,74 @@
+name: Site
+
+# The page (GitHub Pages): index.html, built by scripts/census-page from the
+# published files, with census/ and signing-public-key.txt beside it. Deployed
+# by the daily run after it publishes, and on a push to main that changes what
+# the page is made from. The list is checked against the committed key first:
+# a list that does not verify is not served.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "census/**"
+      - "signing-public-key.txt"
+      - "scripts/census-page"
+      - "scripts/verify"
+      - "scripts/signing.py"
+      - "scripts/ed25519_verify.py"
+      - ".github/workflows/site.yml"
+  workflow_call:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -e -o pipefail {0}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'winnowwallet/zcash-census'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # main as it is now, not the commit that started the run: after a
+      # census, that is the commit the run itself has just pushed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Check the list against the committed key
+        run: |
+          if [ -f census/peers.json ]; then
+            scripts/verify --public-key-file signing-public-key.txt census/peers.json
+          else
+            echo "no census published yet"
+          fi
+
+      - name: Build the page
+        run: scripts/census-page --dir census --site site
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  # A job of its own: asked for in the same job, a second after the upload,
+  # the artifact was not yet listed and the deployment failed (2026-12-05).
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

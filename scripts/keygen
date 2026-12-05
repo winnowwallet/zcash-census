@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""scripts/keygen [--replace] [--show]: a fresh signing key for this census.
+
+The secret is the only thing written to standard output, so that it can go straight into the repository's
+Actions secret without being shown or stored anywhere else:
+
+    scripts/keygen | gh secret set CENSUS_SIGNING_KEY --repo winnowwallet/zcash-census
+
+The public key is written to signing-public-key.txt, to be committed; the daily run publishes only what
+verifies under it, and a wallet build pins the same key. An existing signing-public-key.txt is left alone
+unless --replace is given: replacing it orphans every wallet build that pins the old key. With standard output
+on a terminal the secret is not printed unless --show is given.
+
+Nothing keeps a copy of the secret. If it is lost, make a new key and pin that one.
+"""
+import pathlib, sys
+import signing
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PUBLIC = ROOT / "signing-public-key.txt"
+
+args = set(sys.argv[1:])
+if args - {"--replace", "--show"}:
+    sys.exit("usage: keygen [--replace] [--show]")
+if PUBLIC.exists() and "--replace" not in args:
+    sys.exit(f"keygen: {PUBLIC.name} exists; --replace makes a new key and orphans builds that pin the old one")
+if sys.stdout.isatty() and "--show" not in args:
+    sys.exit("keygen: the secret would be printed on this terminal. Pipe it to where it is kept:\n"
+             f"  scripts/keygen | gh secret set {signing.KEY_VARIABLE} --repo winnowwallet/zcash-census\n"
+             "or pass --show to print it.")
+try:
+    secret, public = signing.keygen()
+except signing.Refused as e:
+    sys.exit(f"keygen: {e}")
+PUBLIC.write_text(public + "\n")
+print(secret)
+print(f"keygen: public key {public} written to {PUBLIC.name}; commit it, and pin it in the wallet's build",
+      file=sys.stderr)

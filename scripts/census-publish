@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Publish the Zcash census from one day's rounds of zcash-dial.
+
+    scripts/census-publish --date 2026-12-05 --round r1.jsonl --round r2.jsonl --round r3.jsonl --dir census
+    scripts/census-publish --dir census        # rebuild only the index
+
+A Zcash node takes a fixed number of inbound connections and closes any more without a word, so at any moment
+most listening nodes refuse a newcomer, and which ones have room changes. One dial says little; the census dials
+every address the DNS seeders give several times a day (a "round" is one run of winnow-lean's `zcash-dial`, the
+wallet's own handshake) and keeps score over days.
+
+It writes, or refuses and writes nothing:
+
+  <date>.json    the day's counts
+  peers.json     the endpoints that accepted the wallet today, best record first: the list for the wallet
+  history.json   per endpoint, the rounds it was tried and accepted on each of the last 30 days
+  index.json     every published day's counts, for the page
+
+A run is refused when it is too small or too silent to be a measurement of the network rather than of the
+runner (fewer than 20 endpoints reached a verdict in a round, or no endpoint accepted in any round), when its
+date is older than the published list's, and when any record is not what zcash-dial writes. No override exists;
+a missing day stays a gap.
+"""
+import argparse, datetime, ipaddress, json, pathlib, shutil, statistics, sys, tempfile
+
+RESULTS = {"accepted", "refused", "unreachable", "silent", "garbled"}
+MIN_ENDPOINTS = 20       # per round, with a verdict other than unreachable-in-time
+NEAR_TIP = 200           # blocks either way of the median height (about 80 minutes at 25 s a block)
+HISTORY_DAYS = 30
+SCORE_DAYS = 14
+MAX_BYTES = 4 * 1024 * 1024
+MAX_AGENT = 256
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+def read_round(path):
+    records = []
+    for number, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{path}:{number}: not JSON ({e})")
+        require(isinstance(r, dict), f"{path}:{number}: not an object")
+        require(isinstance(r.get("host"), str) and r["host"], f"{path}:{number}: no host")
+        require(type(r.get("port")) is int and 0 < r["port"] < 65536, f"{path}:{number}: bad port")
+        require(r.get("result") in RESULTS, f"{path}:{number}: unknown result {r.get('result')!r}")
+        if r["result"] == "accepted":
+            require(type(r.get("version")) is int and type(r.get("services")) is int, f"{path}:{number}: accepted without a version")
+            require(type(r.get("height")) is int, f"{path}:{number}: accepted without a height")
+            require(isinstance(r.get("userAgent"), str) and len(r["userAgent"]) <= MAX_AGENT, f"{path}:{number}: bad user agent")
+            require(type(r.get("usable")) is bool, f"{path}:{number}: accepted without the wallet's verdict")
+        records.append(r)
+    keys = [(r["host"], r["port"]) for r in records]
+    require(len(keys) == len(set(keys)), f"{path}: an endpoint appears twice")
+    return records
+
+def public_literal(host):
+    """An address a wallet may be handed: an IP literal that is globally routable. Names are never listed."""
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return False
+
+def family(agent):
+    name = agent.strip("/").split(":")[0]
+    return name if name in ("Zebra", "Zakura", "MagicBean") else "other"
+
+def key_text(host, port):
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+def publish(date, round_paths, target):
+    rounds = [read_round(p) for p in round_paths]
+    require(1 <= len(rounds) <= 12, "a day is 1 to 12 rounds")
+    per_round = []
+    for i, records in enumerate(rounds, 1):
+        counts = {name: sum(1 for r in records if r["result"] == name) for name in sorted(RESULTS)}
+        verdicts = len(records) - counts["unreachable"]
+        require(verdicts >= MIN_ENDPOINTS, f"round {i}: only {verdicts} endpoints answered or refused; this measured the runner, not the network")
+        per_round.append({"dialled": len(records), **counts})
+    require(any(r["accepted"] for r in per_round), "no endpoint accepted in any round")
+
+    endpoints = {}
+    for records in rounds:
+        for r in records:
+            e = endpoints.setdefault((r["host"], r["port"]), {"tried": 0, "accepted": 0, "usable": 0, "last": None})
+            e["tried"] += 1
+            if r["result"] == "accepted":
+                e["accepted"] += 1
+                e["usable"] += 1 if r["usable"] else 0
+                e["last"] = r
+    heights = [e["last"]["height"] for e in endpoints.values() if e["usable"]]
+    require(heights, "no endpoint the wallet would keep accepted in any round")
+    tip = int(statistics.median(heights))
+
+    history_path = target / "history.json"
+    history = json.loads(history_path.read_text()) if history_path.exists() else {"schemaVersion": 1, "endpoints": {}}
+    require(history.get("schemaVersion") == 1, "unknown history schema")
+    day = datetime.date.fromisoformat(date)
+    oldest = (day - datetime.timedelta(days=HISTORY_DAYS - 1)).isoformat()
+    kept = {}
+    for name, days in history["endpoints"].items():
+        days = {d: v for d, v in days.items() if oldest <= d <= date and d != date}
+        if days:
+            kept[name] = days
+    for (host, port), e in endpoints.items():
+        kept.setdefault(key_text(host, port), {})[date] = [e["accepted"], e["tried"]]
+    history = {"schemaVersion": 1, "endpoints": dict(sorted(kept.items()))}
+
+    score_from = (day - datetime.timedelta(days=SCORE_DAYS - 1)).isoformat()
+    peers = []
+    for (host, port), e in endpoints.items():
+        last = e["last"]
+        if not e["usable"] or not public_literal(host) or abs(last["height"] - tip) > NEAR_TIP:
+            continue
+        days = {d: v for d, v in kept[key_text(host, port)].items() if d >= score_from}
+        accepted = sum(v[0] for v in days.values())
+        tried = sum(v[1] for v in days.values())
+        peers.append({"host": host, "port": port, "userAgent": last["userAgent"], "startHeight": last["height"],
+                      "accepted": e["accepted"], "tried": e["tried"],
+                      "score": round(accepted / tried, 3), "days": sum(1 for v in days.values() if v[0])})
+    require(peers, "no endpoint qualifies for the list")
+    peers.sort(key=lambda p: (-p["score"], -p["accepted"], -p["days"], p["host"], p["port"]))
+    peer_list = {"schemaVersion": 1, "chain": "zcash", "network": "mainnet", "date": date, "tip": tip,
+                 "rounds": len(rounds), "peers": peers}
+
+    families = {}
+    for e in endpoints.values():
+        if e["accepted"]:
+            f = family(e["last"]["userAgent"])
+            families[f] = families.get(f, 0) + 1
+    summary = {
+        "schemaVersion": 1, "chain": "zcash", "network": "mainnet", "date": date, "rounds": per_round,
+        "endpoints": len(endpoints),
+        "acceptedOnce": sum(1 for e in endpoints.values() if e["accepted"]),
+        "acceptedEveryRound": sum(1 for e in endpoints.values() if e["accepted"] == len(rounds) and e["tried"] == len(rounds)),
+        "neverReached": sum(1 for (h, p), e in endpoints.items() if e["accepted"] == 0 and all(
+            r["result"] == "unreachable" for records in rounds for r in records if (r["host"], r["port"]) == (h, p))),
+        "listed": len(peers), "observedTip": tip, "families": dict(sorted(families.items())),
+    }
+    if (target / "peers.json").exists():
+        require(date >= json.loads((target / "peers.json").read_text())["date"], "cannot replace a newer list with an older day's")
+    return summary, peer_list, history
+
+def encode(value):
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--date")
+    parser.add_argument("--round", action="append", default=[], dest="rounds")
+    parser.add_argument("--dir", required=True)
+    args = parser.parse_args()
+    target = pathlib.Path(args.dir).resolve()
+    try:
+        updates = {}
+        days = {}
+        if target.exists():
+            for path in sorted(target.glob("????-??-??.json")):
+                datetime.date.fromisoformat(path.stem)
+                days[path.stem] = json.loads(path.read_text())
+        if args.rounds:
+            require(args.date, "publishing needs --date")
+            datetime.date.fromisoformat(args.date)
+            require(datetime.date.fromisoformat(args.date) <= datetime.datetime.now(datetime.timezone.utc).date(), "future date")
+            summary, peer_list, history = publish(args.date, args.rounds, target)
+            days[args.date] = summary
+            updates[args.date + ".json"] = encode(summary)
+            updates["peers.json"] = encode(peer_list)
+            updates["history.json"] = encode(history)
+            require(len(updates["peers.json"]) <= MAX_BYTES, "the list is over 4 MB")
+        updates["index.json"] = encode({"days": [days[d] for d in sorted(days)]})
+        # every byte is validated and staged before the directory changes
+        target.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="census-stage-", dir=target.parent) as temp:
+            for name, data in updates.items():
+                (pathlib.Path(temp) / name).write_bytes(data)
+            for name in updates:
+                shutil.move(str(pathlib.Path(temp) / name), str(target / name))
+    except (ValueError, KeyError, OSError) as e:
+        print(f"census-publish: refused: {e}", file=sys.stderr)
+        return 1
+    if args.rounds:
+        print(f"census-publish: {args.date}: {summary['endpoints']} endpoints over {len(args.rounds)} rounds, "
+              f"{summary['acceptedOnce']} accepted at least once, {summary['listed']} listed, tip {summary['observedTip']}")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
