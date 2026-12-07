@@ -1,0 +1,42 @@
+{
+  "acceptedEveryRound": 2,
+  "acceptedOnce": 11,
+  "chain": "zcash",
+  "date": "2026-12-07",
+  "endpoints": 111,
+  "families": {
+    "Zakura": 3,
+    "Zebra": 8
+  },
+  "listed": 10,
+  "network": "mainnet",
+  "neverReached": 1,
+  "observedTip": 3651702,
+  "rounds": [
+    {
+      "accepted": 4,
+      "dialled": 71,
+      "garbled": 0,
+      "refused": 67,
+      "silent": 0,
+      "unreachable": 0
+    },
+    {
+      "accepted": 7,
+      "dialled": 71,
+      "garbled": 0,
+      "refused": 63,
+      "silent": 0,
+      "unreachable": 1
+    },
+    {
+      "accepted": 5,
+      "dialled": 64,
+      "garbled": 0,
+      "refused": 57,
+      "silent": 1,
+      "unreachable": 1
+    }
+  ],
+  "schemaVersion": 1
+}
