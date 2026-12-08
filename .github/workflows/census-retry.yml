@@ -1,0 +1,64 @@
+name: Census retry
+
+# Runs a scheduled census again, once, when its dial job never got a runner.
+# The census dials from a GitHub-hosted macOS runner, and when GitHub has none
+# to give it cancels the job after fifteen minutes of waiting. The scheduled
+# run of 2026-12-08 ended that way ("The job was not acquired by Runner of
+# type hosted even after multiple attempts", beside GitHub's notice of macOS
+# arm64 capacity constraints): no step ran, nothing was dialled and nothing
+# was published, with nothing wrong in the census itself. A second try is a
+# complete new run under every publication check.
+# Only that is retried. A run that dialled is left as it ended: a refusal by
+# scripts/census-publish (a run too small or too silent to be a measurement)
+# is deliberate, and a signing or verification failure needs a person, so
+# both stay failed and visible. Runs started by hand are left to whoever
+# started them, and a rerun is not retried again.
+
+on:
+  workflow_run:
+    workflows: [Census]
+    types: [completed]
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -e -o pipefail {0}
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.repository == 'winnowwallet/zcash-census' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.run_attempt == 1
+    # Linux: it only asks the API, and must not wait on the runners it is
+    # there to make up for
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun if the dial job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100")
+          jq -r '.jobs[] | "\(.name): \(.conclusion), \(.steps // [] | length) steps, runner \(.runner_name // "" | if . == "" then "none" else . end)"' <<< "$jobs"
+          # Never started: the dial job was cancelled with no step run, or
+          # with no runner ever named for it. publish needs dial, so it cannot
+          # have run then; that no job failed is asked all the same.
+          never_started='
+            (.jobs | map(select(.name == "dial"))) as $dial
+            | ($dial | length) == 1
+            and $dial[0].conclusion == "cancelled"
+            and ((($dial[0].steps // []) | length) == 0 or ($dial[0].runner_name // "") == "")
+            and (.jobs | all(.conclusion != "failure"))
+          '
+          if jq -e "$never_started" <<< "$jobs" > /dev/null; then
+            echo "The dial job never got a runner: running the census again, once"
+            gh run rerun "$RUN" --repo "$GITHUB_REPOSITORY" --failed
+          else
+            echo "Not a run that never started; left for a person"
+          fi

@@ -54,6 +54,11 @@ GitHub-hosted macOS runner:
    leaves the last list up.
 5. The page is rebuilt and deployed (`.github/workflows/site.yml`).
 
+A scheduled run whose dial job never got a runner (GitHub cancels a job that
+has waited fifteen minutes for one, as on 2026-12-08) is run again, once, by
+`.github/workflows/census-retry.yml`. A run that dialled and then failed is
+not: a refusal or a signature that does not verify stays failed.
+
 Until `signing-public-key.txt` is committed the run is a rehearsal: it dials,
 makes the day's files in a scratch directory, shows the counts and publishes
 nothing. Running the workflow by hand with `publish` off does the same. Each
@@ -165,6 +170,7 @@ scripts/census-publish --date "$(date -u +%Y-%m-%d)" --round round-1.jsonl --dir
 | `scripts/install-lean` | elan and the toolchain the wallet names, for the runner. |
 | `tests/` | The offline tests. |
 | `.github/workflows/census.yml` | The daily run. |
+| `.github/workflows/census-retry.yml` | One more try for a scheduled run whose dial job never got a runner, and for no other failure. |
 | `.github/workflows/site.yml` | The page's deployment, after the list has been checked against the committed key. |
 | `.github/workflows/test.yml` | The tests, on pull requests and on pushes to main that touch the code. |
 
