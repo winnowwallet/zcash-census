@@ -125,6 +125,48 @@
         }
       ],
       "schemaVersion": 1
+    },
+    {
+      "acceptedEveryRound": 5,
+      "acceptedOnce": 9,
+      "chain": "zcash",
+      "date": "2026-12-08",
+      "endpoints": 104,
+      "families": {
+        "Zakura": 3,
+        "Zebra": 6
+      },
+      "listed": 9,
+      "network": "mainnet",
+      "neverReached": 1,
+      "observedTip": 3656067,
+      "rounds": [
+        {
+          "accepted": 7,
+          "dialled": 62,
+          "garbled": 0,
+          "refused": 54,
+          "silent": 0,
+          "unreachable": 1
+        },
+        {
+          "accepted": 6,
+          "dialled": 63,
+          "garbled": 0,
+          "refused": 57,
+          "silent": 0,
+          "unreachable": 0
+        },
+        {
+          "accepted": 6,
+          "dialled": 61,
+          "garbled": 0,
+          "refused": 55,
+          "silent": 0,
+          "unreachable": 0
+        }
+      ],
+      "schemaVersion": 1
     }
   ]
 }
