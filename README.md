@@ -33,11 +33,13 @@ it has to be, because nothing else says.
 
 `.github/workflows/census.yml` runs daily (cron `41 2 * * *`, UTC; GitHub
 starts scheduled runs late, so that is not the hour of the dial) on a
-GitHub-hosted macOS runner:
+GitHub-hosted Linux runner (macOS at first; GitHub had none to give on four
+of the first ten days, and three of those went unpublished):
 
 1. It builds `zcash-dial` from winnowwallet/winnow-lean at the commit the
    workflow pins (`WALLET_COMMIT`): the wallet's own Zcash handshake (protocol
-   170190, no services), a `verack`, and nothing else.
+   170190, no services), a `verack`, and nothing else. The wallet's peer
+   protocol tests (`zcash-test`) are run on the same build first.
 2. It runs it three times, eight minutes apart. Each run (a round) resolves
    every seeder, tries every address at once, and writes one JSON line per
    endpoint: `accepted` (with the peer's version, services, user agent, height

@@ -1,9 +1,9 @@
 name: Census retry
 
 # Runs a scheduled census again, once, when its dial job never got a runner.
-# The census dials from a GitHub-hosted macOS runner, and when GitHub has none
-# to give it cancels the job after fifteen minutes of waiting. The scheduled
-# run of 2026-12-08 ended that way ("The job was not acquired by Runner of
+# When GitHub has no hosted runner to give a job it cancels it after fifteen
+# minutes of waiting. The scheduled run of 2026-12-08, then on macOS, ended
+# that way ("The job was not acquired by Runner of
 # type hosted even after multiple attempts", beside GitHub's notice of macOS
 # arm64 capacity constraints): no step ran, nothing was dialled and nothing
 # was published, with nothing wrong in the census itself. A second try is a
@@ -34,8 +34,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.run_attempt == 1
-    # Linux: it only asks the API, and must not wait on the runners it is
-    # there to make up for
+    # it only asks the API
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
