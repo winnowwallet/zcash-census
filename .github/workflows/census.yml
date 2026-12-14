@@ -45,8 +45,13 @@ env:
 jobs:
   dial:
     if: github.repository == 'winnowwallet/zcash-census'
-    # macOS because that is where the wallet's Lean is built and tested
-    runs-on: macos-latest
+    # Linux because there is a runner to be had. The census first dialled from
+    # macOS, where the wallet's Lean is built and tested, and GitHub had no
+    # macOS arm64 runner to give on 2026-12-08, -10, -11 and -14: three of
+    # those days went unpublished. The dialler is Lean with no foreign code,
+    # so it is the same handshake here, and the wallet's own protocol tests
+    # are run on this build before anything is dialled.
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
       contents: read
@@ -89,7 +94,10 @@ jobs:
         run: scripts/install-lean wallet/Zcash/lean-toolchain
 
       - name: Build the wallet's dialler
-        run: cd wallet/Zcash && lake build zcash-dial
+        run: cd wallet/Zcash && lake build zcash-dial zcash-test
+
+      - name: The wallet's peer protocol tests, on this build
+        run: wallet/Zcash/.lake/build/bin/zcash-test
 
       - name: Dial every endpoint, in rounds
         env:
@@ -116,8 +124,10 @@ jobs:
 
   publish:
     needs: dial
-    # macOS so signing uses the same OpenSSL tested in CI
-    runs-on: macos-latest
+    # Linux, as test.yml is, so that signing uses the OpenSSL tested in CI and
+    # a day that was dialled does not wait on a second scarce runner (the
+    # rounds of 2026-12-10 were dialled and never published for want of one)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
