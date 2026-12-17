@@ -72,7 +72,7 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.publish("2026-12-01", rounds).returncode, 0)
         listed = {p["host"]: p for p in self.read("peers.json")["peers"]}
         self.assertEqual((listed[b]["accepted"], listed[b]["tried"], listed[b]["score"]), (1, 3, 0.333))
-        self.assertEqual(self.read("history.json")["endpoints"]["1.1.1.1:8233"], {"2026-12-01": [1, 3]})
+        self.assertEqual(self.read("history.json")["endpoints"]["1.1.1.1:8233"], {"2026-12-01": [1, 3, 3]})
 
     def test_the_score_is_over_fourteen_days_and_history_keeps_thirty(self):
         a = "8.8.4.4"

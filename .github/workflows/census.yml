@@ -6,8 +6,8 @@ name: Census
 # newcomer; on 2026-12-04, 5 or 6 of the 84 addresses the DNS seeders gave
 # accepted a handshake, and none of 301 further addresses that those peers
 # gossiped did. Which nodes have room is found only by trying, and is worth
-# knowing only over days. Each day this dials every seeder address several
-# times with the wallet's own handshake (winnow-lean's zcash-dial), keeps
+# knowing only over days. Each day this dials every address the seeders give,
+# and every one they gave in the last two weeks, several times with the wallet's own handshake (winnow-lean's zcash-dial), keeps
 # score, and publishes the signed list a wallet build can start from.
 
 on:
@@ -103,10 +103,18 @@ jobs:
         env:
           ROUNDS: ${{ steps.scope.outputs.rounds }}
           GAP: ${{ steps.scope.outputs.gap }}
+          DATE: ${{ steps.scope.outputs.date }}
         run: |
+          dial=wallet/Zcash/.lake/build/bin/zcash-dial
           for i in $(seq 1 "$ROUNDS"); do
             # the dialler's own exit status is not the judge: the publisher is
-            wallet/Zcash/.lake/build/bin/zcash-dial --seconds 15 > "round-$i.jsonl" 2> "round-$i.txt" || true
+            "$dial" --seconds 15 > "round-$i.jsonl" 2> "round-$i.txt" || true
+            # then what the seeders gave on earlier days and not this time
+            scripts/census-known --date "$DATE" --history census/history.json --round "round-$i.jsonl" > "known-$i.list"
+            if [ -s "known-$i.list" ]; then
+              xargs "$dial" --seconds 15 < "known-$i.list" > "known-$i.jsonl" 2>> "round-$i.txt" || true
+              scripts/census-known --merge "known-$i.jsonl" --round "round-$i.jsonl"
+            fi
             cat "round-$i.txt"
             [ "$i" = "$ROUNDS" ] || sleep $(( GAP * 60 ))
           done

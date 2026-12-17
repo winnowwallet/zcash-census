@@ -132,7 +132,7 @@ def page(days, peers, public_key):
            '<meta name="viewport" content="width=device-width, initial-scale=1" />', MARKER,
            "<title>Winnow Zcash census</title>",
            '<meta name="description" content="Daily measurements of which Zcash nodes will take a new connection: '
-           'every address the DNS seeders give, dialled several times with the Winnow wallet\'s handshake." />',
+           'every address the DNS seeders give or lately gave, dialled several times with the Winnow wallet\'s handshake." />',
            f"<style>{STYLE}</style>", "</head>", "<body>", "<main>",
            '<header class="masthead"><a class="brand" href="./">WINNOW / ZCASH CENSUS</a><nav aria-label="Census">'
            '<a href="#nodes">Nodes</a><a href="#days">Days</a><a href="#files">Files</a><a href="#method">Method</a>'
@@ -140,7 +140,7 @@ def page(days, peers, public_key):
            '<p class="eyebrow">DAILY ZCASH NETWORK OBSERVATIONS</p>', "<h1>Which Zcash nodes have room?</h1>",
            '<p class="sub">A Zcash node takes a fixed number of inbound connections and closes any more without a '
            "word, so at any moment most listening nodes refuse a newcomer. Each day this census dials every address "
-           "the Zcash DNS seeders give, several times, with the Winnow wallet’s own handshake, and records which "
+           "the Zcash DNS seeders give or gave in the last two weeks, several times, with the Winnow wallet’s own handshake, and records which "
            "ones answered.</p>",
            '<p class="note">One endpoint is one network address, not necessarily one distinct node. The census '
            "completes a handshake and hangs up; it asks a node for nothing else.</p>"]
@@ -210,7 +210,7 @@ def page(days, peers, public_key):
                 "Python, from a clone of the source:</p>",
                 "<pre>scripts/verify --public-key-file signing-public-key.txt census/peers.json</pre>"]
     out += ['<h2 id="method">Method</h2>',
-            "<p>Each round resolves the five Zcash DNS seeders and tries every address at once: a TCP connection, the "
+            "<p>Each round resolves the five Zcash DNS seeders and tries every address at once, then every other endpoint reached in the last 14 days: a TCP connection, the "
             "wallet’s <code>version</code> message (protocol 170210, no services), the peer’s, a <code>verack</code> "
             "each way, and a close. An endpoint is recorded as accepted, refused (closed before a byte), unreachable, "
             "silent or garbled. A day is three rounds eight minutes apart. A run too small or too silent to be a "

@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""The endpoints worth dialling that the DNS seeders did not give this round.
+
+    scripts/census-known --date 2026-12-17 --history census/history.json --round round-1.jsonl
+        one endpoint per line, as zcash-dial takes them
+    scripts/census-known --merge known-1.jsonl --round round-1.jsonl
+        appends what zcash-dial said of those to the round, each marked "known": true
+
+The seeders answer with some 80 addresses, a different 80 each time, and leave out nodes that have room. On
+2026-12-17, 18 addresses they gave accepted the wallet; with the endpoints they had given on earlier days it was
+41. So the census remembers: an endpoint in history.json is dialled again until it has gone KNOWN_DAYS days
+without once being reached (accepted, refused, silent or garbled, as against unreachable).
+"""
+import argparse, datetime, ipaddress, json, pathlib, sys
+
+KNOWN_DAYS = 14
+DEFAULT_PORT = 8233
+
+def split(name):
+    host, _, port = name.rpartition(":")
+    return host.strip("[]"), int(port)
+
+def reached(counts):
+    """A day is [accepted, tried, reached]; before 2026-12-17 the third was not kept, and is taken as yes."""
+    return len(counts) < 3 or counts[2] > 0
+
+def known(history, date, given):
+    oldest = (datetime.date.fromisoformat(date) - datetime.timedelta(days=KNOWN_DAYS)).isoformat()
+    out = []
+    for name, days in history["endpoints"].items():
+        host, port = split(name)
+        if (host, port) in given or not any(oldest <= d <= date and reached(v) for d, v in days.items()):
+            continue
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            continue
+        if not ip.is_global:
+            continue
+        if ip.version == 6:
+            # zcash-dial takes an IPv6 address whole, on the network's own port
+            if port == DEFAULT_PORT:
+                out.append(host)
+        else:
+            out.append(f"{host}:{port}")
+    return out
+
+def records(path):
+    return [json.loads(line) for line in pathlib.Path(path).read_text().splitlines() if line.strip()]
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--date")
+    parser.add_argument("--history")
+    parser.add_argument("--round", required=True)
+    parser.add_argument("--merge")
+    args = parser.parse_args()
+    given = {(r["host"], r["port"]) for r in records(args.round)}
+    if args.merge:
+        with open(args.round, "a") as out:
+            for r in records(args.merge):
+                if (r["host"], r["port"]) not in given:
+                    given.add((r["host"], r["port"]))
+                    out.write(json.dumps({**r, "known": True}) + "\n")
+        return
+    if not args.date or not args.history:
+        sys.exit("census-known: --date and --history, or --merge")
+    path = pathlib.Path(args.history)
+    if path.exists():
+        for line in known(json.loads(path.read_text()), args.date, given):
+            print(line)
+
+if __name__ == "__main__":
+    main()

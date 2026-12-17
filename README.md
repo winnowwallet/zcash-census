@@ -44,7 +44,9 @@ of the first ten days, and three of those went unpublished):
    every seeder, tries every address at once, and writes one JSON line per
    endpoint: `accepted` (with the peer's version, services, user agent, height
    and whether the wallet would keep it), `refused`, `unreachable`, `silent`
-   or `garbled`.
+   or `garbled`. It then dials the endpoints the seeders gave on earlier days
+   and not this time (`scripts/census-known`), until one has gone 14 days
+   without being reached, and marks those lines `"known": true`.
 3. `scripts/census-publish` holds the rounds to that format, refuses a run too
    small or too silent to be a measurement of the network rather than of the
    runner (fewer than 20 endpoints with a verdict in a round, or no acceptance
@@ -72,7 +74,7 @@ run's rounds are kept as a workflow artifact for two weeks.
 |---|---|
 | `census/peers.json`, `census/peers.json.sig` | The endpoints that accepted the wallet that day, best record first, and the signature. |
 | `census/<date>.json` | The day's counts: each round's outcomes, how many endpoints accepted once and in every round, the software they report, the median height. |
-| `census/history.json` | Per endpoint, the rounds it was tried and accepted on each of the last 30 days. The score is computed from this. |
+| `census/history.json` | Per endpoint, the dials accepted, tried and reached (anything but `unreachable`; kept since 2026-12-17) on each of the last 30 days. The score is computed from this. |
 | `census/index.json` | Every published day's counts. |
 | `signing-public-key.txt` | The Ed25519 key the list is signed under, as 64 hex digits. |
 
@@ -169,6 +171,7 @@ scripts/census-publish --date "$(date -u +%Y-%m-%d)" --round round-1.jsonl --dir
 | `scripts/sign`, `scripts/verify`, `scripts/keygen`, `scripts/signing.py` | The signature, over OpenSSL and the wallet's verifier. |
 | `scripts/ed25519_verify.py` | winnowwallet/winnow-lean's pure-Python Ed25519 verifier. |
 | `scripts/census-page` | The page and the site directory around it. |
+| `scripts/census-known` | The endpoints in the history worth dialling that the seeders did not give this round. |
 | `scripts/install-lean` | elan and the toolchain the wallet names, for the runner. |
 | `tests/` | The offline tests. |
 | `.github/workflows/census.yml` | The daily run. |
