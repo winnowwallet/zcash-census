@@ -1,48 +1,48 @@
 {
-  "acceptedEveryRound": 31,
-  "acceptedOnce": 80,
+  "acceptedEveryRound": 29,
+  "acceptedOnce": 71,
   "chain": "zcash",
   "date": "2026-12-17",
   "endpoints": 286,
   "families": {
-    "Zakura": 21,
-    "Zebra": 56,
+    "Zakura": 11,
+    "Zebra": 57,
     "other": 3
   },
-  "listed": 42,
+  "listed": 35,
   "network": "mainnet",
-  "neverReached": 35,
-  "observedTip": 3686184,
+  "neverReached": 36,
+  "observedTip": 3686474,
   "rounds": [
     {
-      "accepted": 61,
-      "dialled": 284,
+      "accepted": 48,
+      "dialled": 286,
       "garbled": 0,
-      "known": 208,
-      "knownAccepted": 48,
-      "refused": 162,
-      "silent": 15,
+      "known": 211,
+      "knownAccepted": 41,
+      "refused": 183,
+      "silent": 11,
+      "unreachable": 44
+    },
+    {
+      "accepted": 50,
+      "dialled": 286,
+      "garbled": 0,
+      "known": 213,
+      "knownAccepted": 44,
+      "refused": 176,
+      "silent": 14,
       "unreachable": 46
     },
     {
-      "accepted": 46,
-      "dialled": 284,
+      "accepted": 49,
+      "dialled": 286,
       "garbled": 0,
-      "known": 206,
-      "knownAccepted": 36,
-      "refused": 179,
-      "silent": 12,
-      "unreachable": 47
-    },
-    {
-      "accepted": 48,
-      "dialled": 284,
-      "garbled": 0,
-      "known": 217,
-      "knownAccepted": 41,
-      "refused": 176,
-      "silent": 15,
-      "unreachable": 45
+      "known": 210,
+      "knownAccepted": 37,
+      "refused": 180,
+      "silent": 9,
+      "unreachable": 48
     }
   ],
   "schemaVersion": 1
