@@ -45,13 +45,15 @@ env:
 jobs:
   dial:
     if: github.repository == 'winnowwallet/zcash-census'
-    # Linux because there is a runner to be had. The census first dialled from
-    # macOS, where the wallet's Lean is built and tested, and GitHub had no
-    # macOS arm64 runner to give on 2026-12-08, -10, -11 and -14: three of
-    # those days went unpublished. The dialler is Lean with no foreign code,
-    # so it is the same handshake here, and the wallet's own protocol tests
-    # are run on this build before anything is dialled.
-    runs-on: ubuntu-latest
+    # Linux: the dialler is Lean with no foreign code, so it is the same
+    # handshake as on macOS, where the wallet is built, and the wallet's own
+    # protocol tests are run on this build before anything is dialled. (GitHub
+    # had no macOS runner to give on four of the census's first ten days.)
+    # Which Linux is a setting: the repository variable CENSUS_RUNNER names a
+    # runner's label, and without it the job goes to GitHub's. Only this job
+    # can go elsewhere. It holds no secret; publish, which signs, is always
+    # GitHub's.
+    runs-on: ${{ vars.CENSUS_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read
