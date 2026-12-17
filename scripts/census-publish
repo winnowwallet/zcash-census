@@ -6,14 +6,14 @@
 
 A Zcash node takes a fixed number of inbound connections and closes any more without a word, so at any moment
 most listening nodes refuse a newcomer, and which ones have room changes. One dial says little; the census dials
-every address the DNS seeders give several times a day (a "round" is one run of winnow-lean's `zcash-dial`, the
-wallet's own handshake) and keeps score over days.
+every address the DNS seeders give, and every one they gave lately (scripts/census-known), several times a day (a
+"round" is one pass of winnow-lean's `zcash-dial`, the wallet's own handshake) and keeps score over days.
 
 It writes, or refuses and writes nothing:
 
   <date>.json    the day's counts
   peers.json     the endpoints that accepted the wallet today, best record first: the list for the wallet
-  history.json   per endpoint, the rounds it was tried and accepted on each of the last 30 days
+  history.json   per endpoint, the rounds it was accepted, tried and reached on each of the last 30 days
   index.json     every published day's counts, for the page
 
 A run is refused when it is too small or too silent to be a measurement of the network rather than of the
@@ -81,14 +81,17 @@ def publish(date, round_paths, target):
         counts = {name: sum(1 for r in records if r["result"] == name) for name in sorted(RESULTS)}
         verdicts = len(records) - counts["unreachable"]
         require(verdicts >= MIN_ENDPOINTS, f"round {i}: only {verdicts} endpoints answered or refused; this measured the runner, not the network")
-        per_round.append({"dialled": len(records), **counts})
+        known = [r for r in records if r.get("known") is True]
+        per_round.append({"dialled": len(records), **counts,
+                          "known": len(known), "knownAccepted": sum(1 for r in known if r["result"] == "accepted")})
     require(any(r["accepted"] for r in per_round), "no endpoint accepted in any round")
 
     endpoints = {}
     for records in rounds:
         for r in records:
-            e = endpoints.setdefault((r["host"], r["port"]), {"tried": 0, "accepted": 0, "usable": 0, "last": None, "lastUsable": None})
+            e = endpoints.setdefault((r["host"], r["port"]), {"tried": 0, "accepted": 0, "reached": 0, "usable": 0, "last": None, "lastUsable": None})
             e["tried"] += 1
+            e["reached"] += r["result"] != "unreachable"
             if r["result"] == "accepted":
                 e["accepted"] += 1
                 e["last"] = r
@@ -110,7 +113,7 @@ def publish(date, round_paths, target):
         if days:
             kept[name] = days
     for (host, port), e in endpoints.items():
-        kept.setdefault(key_text(host, port), {})[date] = [e["accepted"], e["tried"]]
+        kept.setdefault(key_text(host, port), {})[date] = [e["accepted"], e["tried"], e["reached"]]
     history = {"schemaVersion": 1, "endpoints": dict(sorted(kept.items()))}
 
     score_from = (day - datetime.timedelta(days=SCORE_DAYS - 1)).isoformat()
