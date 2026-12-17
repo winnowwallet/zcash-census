@@ -33,8 +33,12 @@ it has to be, because nothing else says.
 
 `.github/workflows/census.yml` runs daily (cron `41 2 * * *`, UTC; GitHub
 starts scheduled runs late, so that is not the hour of the dial) on a
-GitHub-hosted Linux runner (macOS at first; GitHub had none to give on four
-of the first ten days, and three of those went unpublished):
+Linux runner (macOS at first; GitHub had none to give on four of the first
+ten days, and three of those went unpublished). The dialling job runs where the
+repository variable `CENSUS_RUNNER` says, by runner label, and on GitHub's own
+`ubuntu-latest` when it is not set; signing and publishing are always on
+GitHub's. If that machine is down the run waits: delete the variable and start
+it again.
 
 1. It builds `zcash-dial` from winnowwallet/winnow-lean at the commit the
    workflow pins (`WALLET_COMMIT`): the wallet's own Zcash handshake (protocol
