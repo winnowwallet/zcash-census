@@ -40,7 +40,7 @@ concurrency:
 env:
   # The wallet whose handshake is dialled: winnowwallet/winnow-lean at this
   # commit, Zcash/ZcashDial.lean. Moved by hand, with the wallet.
-  WALLET_COMMIT: d3abe4e915e00b71205dd34b79927cd4c5b41b17
+  WALLET_COMMIT: 6fdba30780b3d0aeeb4cf65e2ad08fd61e2f0ef1
 
 jobs:
   dial:

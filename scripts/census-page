@@ -211,7 +211,7 @@ def page(days, peers, public_key):
                 "<pre>scripts/verify --public-key-file signing-public-key.txt census/peers.json</pre>"]
     out += ['<h2 id="method">Method</h2>',
             "<p>Each round resolves the five Zcash DNS seeders and tries every address at once: a TCP connection, the "
-            "wallet’s <code>version</code> message (protocol 170190, no services), the peer’s, a <code>verack</code> "
+            "wallet’s <code>version</code> message (protocol 170210, no services), the peer’s, a <code>verack</code> "
             "each way, and a close. An endpoint is recorded as accepted, refused (closed before a byte), unreachable, "
             "silent or garbled. A day is three rounds eight minutes apart. A run too small or too silent to be a "
             "measurement of the network rather than of the machine that ran it is refused and publishes nothing.</p>",
