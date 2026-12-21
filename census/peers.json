@@ -1,6 +1,6 @@
 {
   "chain": "zcash",
-  "date": "2026-12-20",
+  "date": "2026-12-21",
   "network": "mainnet",
   "peers": [
     {
@@ -9,7 +9,7 @@
       "host": "188.165.37.58",
       "port": 8233,
       "score": 1.0,
-      "startHeight": 3696173,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zebra:8.0.1/"
     },
@@ -19,17 +19,17 @@
       "host": "38.190.136.76",
       "port": 8233,
       "score": 0.969,
-      "startHeight": 3696173,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zakura:1.10.0/"
     },
     {
       "accepted": 3,
-      "days": 9,
+      "days": 10,
       "host": "75.164.231.139",
       "port": 8233,
-      "score": 0.952,
-      "startHeight": 3696173,
+      "score": 0.958,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zakura:1.10.2/"
     },
@@ -39,132 +39,162 @@
       "host": "46.173.137.17",
       "port": 8233,
       "score": 0.92,
-      "startHeight": 3696173,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zebra:8.0.1/"
-    },
-    {
-      "accepted": 3,
-      "days": 9,
-      "host": "15.235.54.116",
-      "port": 8233,
-      "score": 0.793,
-      "startHeight": 3696173,
-      "tried": 3,
-      "userAgent": "/Zebra:8.0.0/"
     },
     {
       "accepted": 3,
       "days": 10,
       "host": "54.39.196.12",
       "port": 8233,
-      "score": 0.741,
-      "startHeight": 3696173,
+      "score": 0.815,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zakura:1.10.2/"
     },
     {
       "accepted": 3,
-      "days": 3,
-      "host": "204.12.227.26",
+      "days": 9,
+      "host": "15.235.54.116",
       "port": 8233,
-      "score": 0.667,
-      "startHeight": 3696173,
+      "score": 0.806,
+      "startHeight": 3699743,
       "tried": 3,
-      "userAgent": "/Zebra:8.0.1/"
+      "userAgent": "/Zebra:8.0.0/"
     },
     {
       "accepted": 1,
-      "days": 5,
+      "days": 6,
       "host": "137.66.9.190",
       "port": 8233,
-      "score": 0.571,
-      "startHeight": 3696173,
+      "score": 0.529,
+      "startHeight": 3699728,
       "tried": 3,
       "userAgent": "/Zebra:8.0.0/"
     },
     {
       "accepted": 1,
-      "days": 2,
-      "host": "38.67.216.125",
+      "days": 8,
+      "host": "79.127.223.53",
       "port": 8233,
-      "score": 0.4,
-      "startHeight": 3696173,
+      "score": 0.452,
+      "startHeight": 3699709,
       "tried": 3,
-      "userAgent": "/Zebra:8.0.0/"
+      "userAgent": "/Zakura:1.10.0/"
     },
     {
       "accepted": 3,
       "days": 4,
       "host": "138.43.220.127",
       "port": 8233,
-      "score": 0.318,
-      "startHeight": 3696173,
+      "score": 0.375,
+      "startHeight": 3699743,
       "tried": 3,
       "userAgent": "/Zebra:8.0.0/"
+    },
+    {
+      "accepted": 3,
+      "days": 2,
+      "host": "34.24.102.184",
+      "port": 8233,
+      "score": 0.316,
+      "startHeight": 3699743,
+      "tried": 3,
+      "userAgent": "/Zebra:8.0.1/"
+    },
+    {
+      "accepted": 3,
+      "days": 2,
+      "host": "135.148.169.201",
+      "port": 8233,
+      "score": 0.3,
+      "startHeight": 3699743,
+      "tried": 3,
+      "userAgent": "/Zakura:1.10.2/"
+    },
+    {
+      "accepted": 3,
+      "days": 2,
+      "host": "34.138.194.87",
+      "port": 8233,
+      "score": 0.286,
+      "startHeight": 3699743,
+      "tried": 3,
+      "userAgent": "/Zebra:8.0.1/"
+    },
+    {
+      "accepted": 1,
+      "days": 4,
+      "host": "34.139.49.200",
+      "port": 8233,
+      "score": 0.286,
+      "startHeight": 3699728,
+      "tried": 3,
+      "userAgent": "/Zebra:8.0.1/"
+    },
+    {
+      "accepted": 1,
+      "days": 2,
+      "host": "51.222.153.150",
+      "port": 8233,
+      "score": 0.222,
+      "startHeight": 3699743,
+      "tried": 3,
+      "userAgent": "/Zebra:8.0.1/"
+    },
+    {
+      "accepted": 1,
+      "days": 2,
+      "host": "34.26.86.224",
+      "port": 8233,
+      "score": 0.211,
+      "startHeight": 3699727,
+      "tried": 3,
+      "userAgent": "/Zebra:8.0.1/"
     },
     {
       "accepted": 2,
       "days": 2,
-      "host": "51.255.70.47",
+      "host": "104.196.189.93",
       "port": 8233,
-      "score": 0.308,
-      "startHeight": 3696152,
+      "score": 0.176,
+      "startHeight": 3699728,
       "tried": 3,
       "userAgent": "/Zebra:8.0.1/"
     },
     {
-      "accepted": 1,
-      "days": 3,
-      "host": "34.139.49.200",
-      "port": 8233,
-      "score": 0.278,
-      "startHeight": 3696130,
-      "tried": 3,
-      "userAgent": "/Zebra:8.0.1/"
-    },
-    {
-      "accepted": 1,
+      "accepted": 3,
       "days": 2,
-      "host": "35.185.51.52",
+      "host": "66.24.77.71",
       "port": 8233,
-      "score": 0.211,
-      "startHeight": 3696173,
+      "score": 0.148,
+      "startHeight": 3699743,
       "tried": 3,
-      "userAgent": "/Zebra:8.0.1/"
-    },
-    {
-      "accepted": 1,
-      "days": 2,
-      "host": "198.13.136.45",
-      "port": 8233,
-      "score": 0.133,
-      "startHeight": 3696173,
-      "tried": 3,
-      "userAgent": "/Zebra:8.0.0/"
+      "userAgent": "/Zakura:1.10.0/"
     },
     {
       "accepted": 1,
       "days": 1,
-      "host": "95.111.230.38",
+      "host": "66.103.2.41",
       "port": 8233,
-      "score": 0.077,
-      "startHeight": 3696130,
+      "score": 0.056,
+      "startHeight": 3699708,
       "tried": 3,
-      "userAgent": "/Zebra:8.0.0/"
+      "userAgent": "/Zebra:8.0.1/"
     },
     {
       "accepted": 1,
       "days": 1,
-      "host": "207.134.175.43",
+      "host": "144.6.50.249",
       "port": 8233,
-      "score": 0.071,
-      "startHeight": 3696130,
+      "score": 0.043,
+      "startHeight": 3699726,
       "tried": 3,
-      "userAgent": "/Zebra:8.0.1/"
+      "userAgent": "/Zebra:8.0.0/"
     }
   ],
   "rounds": 3,
   "schemaVersion": 1,
-  "tip": 3696173
+  "tip": 3699743
 }
